@@ -1,5 +1,142 @@
-<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f4f8ff"><title>Nexora AI</title><link rel="stylesheet" href="/static/style.css"></head>
-<body><aside class="sidebar" id="sidebar"><div class="brand"><span class="brandmark">✦</span><span>Nexora <b>AI</b></span></div><button id="newChat" class="newchat">＋ নতুন চ্যাট</button><div class="sidehint">সাম্প্রতিক চ্যাট</div><div id="history"></div><div class="sidebottom"><a href="/admin">⚙ Admin dashboard</a><small>Powered by Groq + OpenRouter</small></div></aside>
-<main><header><button id="menu" class="iconbtn">☰</button><div class="mobilebrand">✦ Nexora AI</div><div class="modelwrap"><span class="statusdot"></span><select id="model"><option value="">Auto · Smart routing</option></select></div><button id="clear" class="iconbtn" title="Clear chat">＋</button></header>
-<section id="chat" class="chat"><div class="welcome" id="welcome"><div class="heroicon">✦</div><div class="eyebrow">YOUR PERSONAL AI ASSISTANT</div><h1>আজ কী তৈরি করতে চান?</h1><p>প্রশ্ন করুন, ছবি পাঠান, ফাইল বিশ্লেষণ করুন—Nexora AI সাহায্য করবে।</p><div class="suggestions"><button>✧ একটি Python প্রোগ্রাম লিখে দাও</button><button>◈ এই বিষয়টি সহজ করে বুঝিয়ে দাও</button><button>⌘ একটি ওয়েবসাইটের ডিজাইন তৈরি করো</button></div></div><div id="messages"></div></section>
-<div class="composerwrap"><div class="attachment-preview" id="imagePreview"></div><div class="filebar"><label class="attach">＋ ফাইল <input type="file" id="file" accept=".txt,.md,.pdf" hidden></label><label class="attach">▧ ছবি <input type="file" id="image" accept="image/png,image/jpeg,image/webp,image/gif" hidden></label><span id="fileName"></span></div><div class="composer"><textarea id="prompt" rows="1" placeholder="Nexora AI-কে মেসেজ পাঠান..."></textarea><button id="send" aria-label="Send">↑</button></div><p class="disclaimer">Nexora AI ভুল করতে পারে। গুরুত্বপূর্ণ তথ্য যাচাই করে নিন।</p></div></main><script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script><script src="/static/app.js"></script></body></html>
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0d1017">
+  <title>Nexora AI</title>
+  <script>try{var t=localStorage.getItem("nexora_theme");document.documentElement.dataset.theme=(t==="light")?"light":"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap">
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+</head>
+<body>
+<div class="scrim" id="scrim"></div>
+
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <span class="logo"><i data-i="sparkles"></i></span>
+    <span class="brandname">Nexora <em>AI</em></span>
+    <button class="icon-btn only-mobile" id="closeSide" aria-label="বন্ধ করুন"><i data-i="x"></i></button>
+  </div>
+
+  <button class="btn-new" id="newChat"><i data-i="plus"></i><span>নতুন চ্যাট</span></button>
+
+  <div class="side-title"><i data-i="history"></i><span>আগের চ্যাট</span></div>
+  <nav class="history" id="history"></nav>
+
+  <div class="side-foot">
+    <button class="side-link" id="themeToggle"><i data-i="moon" id="themeIcon"></i><span id="themeLabel">ডার্ক মোড</span></button>
+    <button class="side-link" id="showCredit"><i data-i="heart"></i><span>ডেভেলপার</span></button>
+    <p class="made">Made by <b>Asikur Rahman Opu</b></p>
+  </div>
+</aside>
+
+<main>
+  <header class="topbar">
+    <button class="icon-btn only-mobile" id="menu" aria-label="মেনু"><i data-i="menu"></i></button>
+    <div class="title-mobile only-mobile">Nexora <em>AI</em></div>
+    <div class="top-right">
+      <label class="select-wrap" title="মডেল">
+        <i data-i="cpu"></i>
+        <select id="modelSelect" aria-label="মডেল নির্বাচন"></select>
+      </label>
+      <button class="icon-btn" id="exportBtn" title="চ্যাট ডাউনলোড" aria-label="চ্যাট ডাউনলোড"><i data-i="download"></i></button>
+      <button class="icon-btn" id="clearBtn" title="চ্যাট মুছুন" aria-label="চ্যাট মুছুন"><i data-i="trash"></i></button>
+    </div>
+  </header>
+
+  <section class="stage" id="stage">
+    <div class="welcome" id="welcome">
+      <div class="hero-mark"><i data-i="sparkles"></i></div>
+      <h1>আজ কী তৈরি করবেন, <span id="greetName">বন্ধু</span>?</h1>
+      <p>প্রশ্ন করুন, ছবি আঁকান, ভিডিও বানান বা ফাইল বিশ্লেষণ করুন।</p>
+      <div class="starters">
+        <button class="starter" data-mode="chat" data-text="একটি Python প্রোগ্রাম লিখে দাও যা একটি সংখ্যা prime কিনা চেক করে">
+          <i data-i="code"></i><b>কোড লিখুন</b><span>Python, JavaScript, HTML</span>
+        </button>
+        <button class="starter" data-mode="image" data-text="বৃষ্টির রাতে নিওন আলোয় ভরা ঢাকার রিকশা, সিনেমাটিক ছবি">
+          <i data-i="image"></i><b>ছবি আঁকান</b><span>লিখুন, ছবি পান</span>
+        </button>
+        <button class="starter" data-mode="video" data-text="সূর্যাস্তের সময় সমুদ্রের ঢেউ, ধীর গতির ক্যামেরা মুভমেন্ট">
+          <i data-i="video"></i><b>ভিডিও বানান</b><span>ছোট AI ভিডিও ক্লিপ</span>
+        </button>
+        <button class="starter" data-mode="chat" data-text="এই বিষয়টি সহজ করে বুঝিয়ে দাও: ব্লকচেইন কী?">
+          <i data-i="lightbulb"></i><b>সহজে শিখুন</b><span>কঠিন বিষয়ের ব্যাখ্যা</span>
+        </button>
+      </div>
+    </div>
+    <div id="messages" class="messages"></div>
+  </section>
+
+  <div class="dock">
+    <div class="dock-inner">
+      <div class="toprow">
+      <div class="modes" role="tablist" aria-label="মোড">
+        <button class="mode active" data-mode="chat" role="tab"><i data-i="message"></i><span>চ্যাট</span></button>
+        <button class="mode" data-mode="image" role="tab"><i data-i="image"></i><span>ছবি</span></button>
+        <button class="mode" data-mode="video" role="tab"><i data-i="video"></i><span>ভিডিও</span></button>
+      </div>
+
+      <div class="opts" id="opts" hidden>
+        <label class="opt"><i data-i="frame"></i>
+          <select id="ratio"></select>
+        </label>
+        <label class="opt" id="durWrap" hidden><i data-i="clock"></i>
+          <select id="duration">
+            <option value="4">৪ সেকেন্ড</option>
+            <option value="6">৬ সেকেন্ড</option>
+            <option value="8">৮ সেকেন্ড</option>
+          </select>
+        </label>
+      </div>
+      </div>
+
+      <div class="chips" id="chips"></div>
+
+      <div class="composer">
+        <div class="tools" id="tools">
+          <label class="tool" title="ফাইল যুক্ত করুন" aria-label="ফাইল যুক্ত করুন">
+            <i data-i="paperclip"></i>
+            <input type="file" id="fileInput" accept=".txt,.md,.csv,.json,.pdf,.docx" hidden>
+          </label>
+          <label class="tool" title="ছবি যুক্ত করুন" aria-label="ছবি যুক্ত করুন">
+            <i data-i="image-plus"></i>
+            <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+          </label>
+          <button class="tool" id="voiceBtn" title="ভয়েস ইনপুট" aria-label="ভয়েস ইনপুট"><i data-i="mic"></i></button>
+        </div>
+        <textarea id="prompt" rows="1" placeholder="Nexora AI-কে কিছু জিজ্ঞেস করুন…" aria-label="মেসেজ"></textarea>
+        <button class="send" id="sendBtn" aria-label="পাঠান"><i data-i="arrow-up"></i></button>
+      </div>
+      <p class="fine">Nexora AI ভুল করতে পারে, জরুরি তথ্য যাচাই করে নিন। <span>Developer: Asikur Rahman Opu (Asik)</span></p>
+    </div>
+  </div>
+</main>
+
+<!-- Daily credit popup -->
+<div class="credit-overlay" id="creditOverlay" hidden>
+  <div class="credit-card" role="dialog" aria-modal="true" aria-labelledby="creditTitle">
+    <button class="icon-btn credit-x" id="creditClose" aria-label="বন্ধ করুন"><i data-i="x"></i></button>
+    <div class="credit-mark"><i data-i="sparkles"></i></div>
+    <h2 id="creditTitle">Nexora AI-তে স্বাগতম</h2>
+    <p class="credit-sub">এই ওয়েবসাইটটি তৈরি করেছেন</p>
+    <p class="credit-name">Asikur Rahman Opu</p>
+    <p class="credit-nick">সবাই ডাকে “Asik”</p>
+    <div class="credit-line"><i data-i="heart"></i><span>ভালোবাসা দিয়ে বানানো, আপনার জন্য</span></div>
+    <button class="credit-ok" id="creditOk">শুরু করি</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
