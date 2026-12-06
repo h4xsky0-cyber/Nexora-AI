@@ -19,7 +19,11 @@ services:
         sync: false
       - key: GROQ_MODEL
         value: openai/gpt-oss-20b
+      - key: GROQ_VISION_MODEL
+        value: qwen/qwen3.8-27b
       - key: OPENROUTER_MODEL
+        value: openrouter/free
+      - key: OPENROUTER_VISION_MODEL
         value: openrouter/free
       - key: SITE_URL
         value: https://nexora-ai.onrender.com

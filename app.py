@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, time
+import os, sqlite3, secrets, time, base64, re
 from functools import wraps
 from flask import Flask, render_template, request, jsonify, session, redirect, url_for
 from dotenv import load_dotenv
@@ -8,6 +8,8 @@ load_dotenv()
 app = Flask(__name__)
 app.secret_key = os.getenv("FLASK_SECRET", secrets.token_hex(32))
 DB = os.getenv("DATABASE_PATH", "nexora.db")
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
 
 def db():
     con = sqlite3.connect(DB)
@@ -32,15 +34,45 @@ def provider_clients():
     clients = []
     if os.getenv("GROQ_API_KEY"):
         clients.append(("Groq", OpenAI(api_key=os.getenv("GROQ_API_KEY"),
-                                       base_url="https://api.groq.com/openai/v1"),
-                        os.getenv("GROQ_MODEL", "openai/gpt-oss-20b")))
+            base_url="https://api.groq.com/openai/v1"),
+            os.getenv("GROQ_MODEL", "openai/gpt-oss-20b"),
+            os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")))
     if os.getenv("OPENROUTER_API_KEY"):
         clients.append(("OpenRouter", OpenAI(api_key=os.getenv("OPENROUTER_API_KEY"),
-                       base_url="https://openrouter.ai/api/v1",
-                       default_headers={"HTTP-Referer": os.getenv("SITE_URL", "https://example.com"),
-                                        "X-Title": "Nexora AI"}),
-                        os.getenv("OPENROUTER_MODEL", "openrouter/free")))
+            base_url="https://openrouter.ai/api/v1",
+            default_headers={"HTTP-Referer": os.getenv("SITE_URL", "https://example.com"),
+                             "X-Title": "Nexora AI"}),
+            os.getenv("OPENROUTER_MODEL", "openrouter/free"),
+            os.getenv("OPENROUTER_VISION_MODEL", "openrouter/free")))
     return clients
+
+def safe_messages(messages):
+    result = []
+    for m in messages[-24:]:
+        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant", "system"):
+            continue
+        content = m.get("content", "")
+        if isinstance(content, str):
+            result.append({"role": m["role"], "content": content[:12000]})
+        elif isinstance(content, list) and m["role"] == "user":
+            parts = []
+            for part in content[:5]:
+                if not isinstance(part, dict):
+                    continue
+                if part.get("type") == "text":
+                    parts.append({"type": "text", "text": str(part.get("text", ""))[:12000]})
+                elif part.get("type") == "image_url":
+                    image_url = part.get("image_url", {})
+                    url = image_url.get("url", "") if isinstance(image_url, dict) else ""
+                    match = re.match(r"^data:(image/(?:jpeg|png|webp|gif));base64,([A-Za-z0-9+/=]+)$", url)
+                    if not match:
+                        raise ValueError("ছবির ফরম্যাট সঠিক নয়। JPG, PNG, WEBP বা GIF ব্যবহার করুন।")
+                    raw = base64.b64decode(match.group(2), validate=True)
+                    if len(raw) > MAX_IMAGE_BYTES:
+                        raise ValueError("ছবির সাইজ 5 MB-এর কম হতে হবে।")
+                    parts.append({"type": "image_url", "image_url": {"url": url}})
+            result.append({"role": "user", "content": parts})
+    return result
 
 @app.get("/")
 def home():
@@ -53,50 +85,51 @@ def health():
 @app.get("/api/models")
 def models():
     result = []
-    for provider, client, default in provider_clients():
+    for provider, _, default, vision in provider_clients():
         result.append({"provider": provider, "id": default, "label": f"{provider} · {default}"})
     return jsonify(result)
 
 @app.post("/api/chat")
 def chat():
     data = request.get_json(silent=True) or {}
-    messages = data.get("messages", [])
-    model = (data.get("model") or "").strip()
-    if not isinstance(messages, list) or not messages:
-        return jsonify(error="একটি মেসেজ লিখুন।"), 400
-    safe_messages = []
-    for m in messages[-24:]:
-        if not isinstance(m, dict) or m.get("role") not in ("user", "assistant", "system"):
-            continue
-        content = m.get("content", "")
-        if isinstance(content, str):
-            safe_messages.append({"role": m["role"], "content": content[:12000]})
-    if not safe_messages or safe_messages[-1]["role"] != "user":
+    try:
+        messages = safe_messages(data.get("messages", []))
+    except (ValueError, base64.binascii.Error) as exc:
+        return jsonify(error=str(exc)), 400
+    if not messages or messages[-1]["role"] != "user":
         return jsonify(error="শেষ মেসেজটি user হতে হবে।"), 400
-
+    has_image = any(isinstance(p, dict) and p.get("type") == "image_url"
+                    for m in messages if isinstance(m.get("content"), list)
+                    for p in m["content"])
     clients = provider_clients()
-    if model:
-        # A selected model is tried against its matching provider first.
-        clients.sort(key=lambda x: 0 if model == x[2] else 1)
+    selected = (data.get("model") or "").strip()
+    if selected:
+        clients.sort(key=lambda x: 0 if selected == x[2] else 1)
     if not clients:
-        return jsonify(error="Server এ GROQ_API_KEY অথবা OPENROUTER_API_KEY সেট করুন।"), 503
+        return jsonify(error="Render Environment-এ GROQ_API_KEY অথবা OPENROUTER_API_KEY সেট করুন।"), 503
 
     errors = []
-    for provider, client, default_model in clients:
-        chosen = model if model and (model == default_model or model.startswith("openrouter/") and provider == "OpenRouter") else default_model
+    for provider, client, normal_model, vision_model in clients:
+        chosen = vision_model if has_image else normal_model
+        if selected and selected == normal_model and not has_image:
+            chosen = selected
         try:
             response = client.chat.completions.create(
-                model=chosen, messages=safe_messages, temperature=0.7,
-                max_tokens=1800, timeout=45
+                model=chosen, messages=messages, temperature=0.7,
+                max_tokens=1800, timeout=60
             )
             answer = response.choices[0].message.content or ""
             with db() as con:
+                prompt = messages[-1]["content"]
+                if isinstance(prompt, list):
+                    prompt = " [image attached] " + " ".join(
+                        p.get("text", "") for p in prompt if p.get("type") == "text")
                 con.execute("INSERT INTO usage(provider,model,prompt,created) VALUES(?,?,?,?)",
-                            (provider, chosen, safe_messages[-1]["content"][:300], time.time()))
+                    (provider, chosen, str(prompt)[:300], time.time()))
             return jsonify(reply=answer, provider=provider, model=chosen)
         except Exception as exc:
-            errors.append(f"{provider}: {str(exc)[:240]}")
-    return jsonify(error="সব provider ব্যর্থ হয়েছে। API key, model access ও quota পরীক্ষা করুন।",
+            errors.append(f"{provider}: {str(exc)[:180]}")
+    return jsonify(error="ছবি/মেসেজ প্রসেস করা যায়নি। Vision model access ও API quota পরীক্ষা করুন।",
                    details=errors), 502
 
 @app.post("/api/analyze")
@@ -105,13 +138,10 @@ def analyze():
     text = str(data.get("text", ""))[:18000]
     if not text.strip():
         return jsonify(error="ফাইল থেকে পড়া টেক্সট পাঠান।"), 400
-    msgs = [{"role":"user","content":"এই ফাইলের বিষয়বস্তু বিশ্লেষণ করে বাংলায় সারাংশ, গুরুত্বপূর্ণ তথ্য ও প্রশ্নোত্তর দাও:\n\n"+text}]
-    # Reuse normal fallback logic.
-    req = request
-    clients = provider_clients()
-    for provider, client, model in clients:
+    messages = [{"role":"user","content":"এই ফাইলের বিষয়বস্তু বিশ্লেষণ করে বাংলায় সারাংশ, গুরুত্বপূর্ণ তথ্য ও প্রশ্নোত্তর দাও:\n\n"+text}]
+    for provider, client, model, _ in provider_clients():
         try:
-            out = client.chat.completions.create(model=model, messages=msgs, max_tokens=1800, timeout=45)
+            out = client.chat.completions.create(model=model, messages=messages, max_tokens=1800, timeout=45)
             return jsonify(reply=out.choices[0].message.content or "", provider=provider)
         except Exception:
             continue
